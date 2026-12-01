@@ -22,7 +22,7 @@ class PickTasksFolder {
         return const Success(null);
       case Success(:final data?):
         final saved = await _settings.save(
-          _settings.current.copyWith(tasksFolder: data),
+          _settings.current.withPickedTasksFolder(data),
         );
         return switch (saved) {
           Success() => Success(data),

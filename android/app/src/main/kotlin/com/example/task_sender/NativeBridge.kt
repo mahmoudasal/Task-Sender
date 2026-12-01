@@ -13,7 +13,9 @@ import androidx.core.content.FileProvider
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileNotFoundException
+import java.io.InputStream
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -158,10 +160,32 @@ class NativeBridge(private val activity: Activity) : MethodChannel.MethodCallHan
     }
 
     private fun hasTreePermission(treeUri: String): Boolean {
+        localRoot(treeUri)?.let { return it.isDirectory }
         val wanted = Uri.parse(treeUri)
         return activity.contentResolver.persistedUriPermissions.any {
             it.uri == wanted && it.isReadPermission
         }
+    }
+
+    /**
+     * For a folder the app downloaded from Drive (`file://` URI) returns its
+     * directory, but only if it lives inside app-private storage.
+     */
+    private fun localRoot(treeUri: String): File? {
+        val uri = Uri.parse(treeUri)
+        if (uri.scheme != "file") return null
+        val dir = File(uri.path ?: return null).canonicalFile
+        val allowed = activity.filesDir.parentFile?.canonicalFile ?: return null
+        return if (dir.path.startsWith(allowed.path + File.separator)) dir else null
+    }
+
+    /** Resolves a document id (absolute path) inside a local root. */
+    private fun localFile(root: File, documentId: String?): File {
+        val file = if (documentId == null) root else File(documentId).canonicalFile
+        if (file != root && !file.path.startsWith(root.path + File.separator)) {
+            throw SecurityException("Outside the tasks folder")
+        }
+        return file
     }
 
     private fun treeName(tree: Uri): String {
@@ -183,6 +207,10 @@ class NativeBridge(private val activity: Activity) : MethodChannel.MethodCallHan
     private fun listChildren(treeUri: String, documentId: String?, result: MethodChannel.Result) {
         if (!hasTreePermission(treeUri)) {
             result.error(ERR_PERMISSION, "Folder permission lost.", null)
+            return
+        }
+        localRoot(treeUri)?.let { root ->
+            io.execute { listLocal(root, documentId, result) }
             return
         }
         io.execute {
@@ -220,6 +248,32 @@ class NativeBridge(private val activity: Activity) : MethodChannel.MethodCallHan
                 // FileNotFoundException / IllegalArgumentException: folder gone.
                 main.post { result.error(ERR_NOT_FOUND, "Folder not found.", null) }
             }
+        }
+    }
+
+    private fun listLocal(root: File, documentId: String?, result: MethodChannel.Result) {
+        try {
+            val dir = localFile(root, documentId)
+            val children = dir.listFiles() ?: throw FileNotFoundException()
+            val items = children.map { f ->
+                mapOf(
+                    "id" to f.path,
+                    "name" to f.name,
+                    "mime" to if (f.isDirectory) {
+                        DocumentsContract.Document.MIME_TYPE_DIR
+                    } else if (f.name.endsWith(".pdf", ignoreCase = true)) {
+                        "application/pdf"
+                    } else {
+                        null
+                    },
+                    "isDir" to f.isDirectory,
+                )
+            }
+            main.post { result.success(items) }
+        } catch (e: SecurityException) {
+            main.post { result.error(ERR_PERMISSION, "Outside the tasks folder.", null) }
+        } catch (e: Exception) {
+            main.post { result.error(ERR_NOT_FOUND, "Folder not found.", null) }
         }
     }
 
@@ -264,7 +318,7 @@ class NativeBridge(private val activity: Activity) : MethodChannel.MethodCallHan
 
         io.execute {
             val copy: File = try {
-                copyToCache(Uri.parse(treeUri), documentId, fileName)
+                copyToCache(openTaskFile(treeUri, documentId), fileName)
             } catch (e: SecurityException) {
                 main.post { failShare(ERR_PERMISSION, "Folder permission lost.") }
                 return@execute
@@ -283,7 +337,18 @@ class NativeBridge(private val activity: Activity) : MethodChannel.MethodCallHan
         pendingShare = null
     }
 
-    private fun copyToCache(tree: Uri, documentId: String, fileName: String): File {
+    private fun openTaskFile(treeUri: String, documentId: String): InputStream {
+        localRoot(treeUri)?.let { root ->
+            val file = localFile(root, documentId)
+            if (!file.isFile) throw FileNotFoundException(file.name)
+            return FileInputStream(file)
+        }
+        val docUri = DocumentsContract.buildDocumentUriUsingTree(Uri.parse(treeUri), documentId)
+        return activity.contentResolver.openInputStream(docUri)
+            ?: throw FileNotFoundException(documentId)
+    }
+
+    private fun copyToCache(input: InputStream, fileName: String): File {
         val root = File(activity.cacheDir, SHARE_DIR)
         root.deleteRecursively() // leftovers from an interrupted share
         // Unique directory per share; the file keeps its display name so the
@@ -294,9 +359,6 @@ class NativeBridge(private val activity: Activity) : MethodChannel.MethodCallHan
             .trim('.', ' ')
             .ifEmpty { "task.pdf" }
         val out = File(dir, safeName)
-        val docUri = DocumentsContract.buildDocumentUriUsingTree(tree, documentId)
-        val input = activity.contentResolver.openInputStream(docUri)
-            ?: throw FileNotFoundException(fileName)
         input.use { src -> out.outputStream().use { dst -> src.copyTo(dst) } }
         return out
     }

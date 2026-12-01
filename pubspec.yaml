@@ -21,6 +21,7 @@ dependencies:
   sqflite: ^2.4.6
   path_provider: ^2.1.6
   material_ui: ^1.12.0
+  archive: ^3.6.1
 
 dev_dependencies:
   flutter_test:
