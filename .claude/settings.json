@@ -1,0 +1,23 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "description": "Build runner reminder: warns when a code-generated file (datasource, response, request) is modified, reminding to run build_runner",
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'f=\"${CLAUDE_FILE_PATHS:-}\"; if [ -n \"$f\" ]; then for file in $f; do if [[ \"$file\" == *.dart ]] && [[ \"$file\" == *datasource* || \"$file\" == *data_source* || \"$file\" == *_response.dart || \"$file\" == *_request.dart ]]; then echo \"⚠️  Code-generated file modified. Run: dart run build_runner build --delete-conflicting-outputs\"; break; fi; done; fi; exit 0'"
+          }
+        ]
+      }
+    ]
+  },
+
+  "env": {
+  "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING": "1",
+  "MAX_THINKING_TOKENS": "127000",
+  "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5",
+  "CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5-5"
+}
+}
