@@ -46,3 +46,11 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Tasks content copied from the phone (large, not app source)
+/Discovery Content 2025/
+/out/
+/Discovery Tasks/
+
+# Real schedule (personal data) - kept locally for parser tests, never pushed
+/test/fixtures/schedule.xlsx
