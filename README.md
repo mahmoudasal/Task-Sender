@@ -26,8 +26,8 @@ The first-launch wizard asks for:
 
 | Step | What |
 |---|---|
-| Tasks folder | Root folder picked with the system picker. Access is kept across restarts. |
-| Schedule sheet | The `.xlsx` schedule. A private copy is stored, and re-importing replaces it. |
+| Tasks | **Download from Google Drive** (recommended): paste the shared tasks folder link; the app downloads it once into its own storage and sends from the phone, even offline. Or pick a folder already on the phone. |
+| Schedule | A **Google Sheets link** (recommended; refreshed the first time you open the app each day) or an imported `.xlsx` file. |
 | Instructor | Your name as written in the sheet. |
 | Recipient number | International format, digits only, e.g. `201012345678`. |
 | WhatsApp app | WhatsApp or WhatsApp Business (only installed ones are shown). |
@@ -56,23 +56,50 @@ adding files.
 ### Building the tasks folder from the content tree
 
 The original `Discovery Content 2025` tree mixes slides, code and kit files.
-`tool/build_tasks_folder.py` copies only the send-ready PDFs (by default only
-from `Programming Content/`; pass `--only ""` to include Kits and Robot too) (parent
-summaries, homework/task sheets, session summaries) into a clean
-`/sdcard/Discovery Tasks` folder with consistent names, and writes a
-`MAP.csv` there (new path → original path). The original is never modified.
-Answer keys (`*_task_ans.pdf`) and `OLD` folders are skipped on purpose.
+`tool/build_tasks_folder.py` copies only the send-ready PDFs (session
+summaries, task/homework sheets, parent summaries) into a clean
+`Discovery Tasks` folder with consistent names, plus a `MAP.csv`
+(new path → original path). The original is never modified. By default only
+`Programming Content/` is included; pass `--only ""` to add Kits and Robot.
+
+From a copy of the content on the PC (recommended — the PC copy is newest):
 
 ```bash
-ADB=adb; export MSYS_NO_PATHCONV=1   # Git Bash on Windows
-$ADB shell 'cd "/sdcard/Discovery Content 2025" && find . -type f -iname "*.pdf"' > pdfs.txt
-python tool/build_tasks_folder.py pdfs.txt build.sh MAP.csv
-$ADB push build.sh /data/local/tmp/ && $ADB push MAP.csv /data/local/tmp/
-$ADB shell sh /data/local/tmp/build.sh     # rebuilds "Discovery Tasks" from scratch
+python tool/build_tasks_folder.py local "Discovery Content 2025" out/"Discovery Tasks"
+adb shell rm -rf "/sdcard/Discovery Tasks"
+adb push out/"Discovery Tasks" /sdcard/
 ```
 
-When new content is added, rerun these steps. To map a new folder, add a
-rule to `RULES` in the script.
+Then tap **Rescan** (↻) in the app's task picker. When the content changes,
+rerun these steps; to map a new folder layout, add a rule to `RULES`.
+
+Resulting layout, e.g. `Python/L4 - Problem Solving/Session 3 - Task.pdf`,
+`Web/L1 - HTML/Session 2 - Summary.pdf`, `C++/L2/Task 4.pdf`.
+
+### Tasks on Google Drive
+
+1. Upload the `Discovery Tasks` folder (Course / Level / Session.pdf) to
+   Google Drive and share it: **General access → Anyone with the link**.
+2. In the app: onboarding step **Get the tasks → Download from Google Drive**
+   (or **Settings → Tasks → Change**) and paste the folder link.
+3. The app reads the folder through Google's public folder view (no sign-in,
+   no API key) and downloads every PDF into private app storage. When the
+   content on Drive changes, use **Settings → Tasks → Update from Google
+   Drive**; the old copy is kept until the new one is complete.
+
+A link to a `.zip` of the folder also works (`tool/build_tasks_folder.py
+local … --zip` builds one). The Discovery tasks folder and schedule sheet
+links are built in as defaults (`lib/core/config/app_config.dart`), so
+instructors just tap **Continue**. If either moves, rebuild with
+`--dart-define=TASKS_DRIVE_LINK=<link> --dart-define=SCHEDULE_SHEET_LINK=<link>`.
+
+### Online schedule (Google Sheets)
+
+Share the sheet with **Anyone with the link → Viewer** and paste its link in
+onboarding or **Settings → Schedule**. The app downloads it as `.xlsx` the
+first time it is opened each day (pull down on My Groups to refresh now).
+If the download fails — offline, sheet no longer shared — the last saved
+copy is used and a banner says so. Importing a file stops the daily update.
 
 ### Schedule sheet rules
 
