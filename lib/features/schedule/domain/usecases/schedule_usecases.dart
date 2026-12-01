@@ -8,18 +8,30 @@ import '../entities/group.dart';
 import '../entities/parsed_schedule.dart';
 import '../repositories/schedule_repository.dart';
 
-/// Picks and stores a new schedule. Success(null) = cancelled; otherwise
-/// the instructor names found.
+/// Picks and stores a new schedule file. Success(null) = cancelled;
+/// otherwise the instructor names found. A file import replaces any online
+/// link, so the next daily refresh does not overwrite it.
 class ImportSchedule {
   final ScheduleRepository _repository;
-  const ImportSchedule(this._repository);
+  final SettingsRepository _settings;
+  const ImportSchedule(this._repository, this._settings);
 
   Future<ApiResult<List<String>?>> call() async {
     final result = await _repository.importSchedule();
-    return switch (result) {
-      Success(:final data) => Success(data?.instructors),
-      Err(:final failure) => Err(failure),
-    };
+    switch (result) {
+      case Err(:final failure):
+        return Err(failure);
+      case Success(data: null):
+        return const Success(null);
+      case Success(:final data?):
+        if (_settings.current.scheduleUrl != null) {
+          final saved = await _settings.save(
+            _settings.current.withoutScheduleLink(),
+          );
+          if (saved case Err(:final failure)) return Err(failure);
+        }
+        return Success(data.instructors);
+    }
   }
 }
 

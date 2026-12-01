@@ -12,9 +12,26 @@ class MyGroupsLoading extends MyGroupsState {
   const MyGroupsLoading();
 }
 
+/// Where the schedule on screen came from.
+class ScheduleSyncInfo {
+  /// True when the schedule comes from a Google Sheets link.
+  final bool linked;
+
+  /// Last successful download (online schedules only).
+  final DateTime? updatedAt;
+
+  /// Set when today's refresh failed and an older copy is shown.
+  final String? warning;
+
+  const ScheduleSyncInfo({required this.linked, this.updatedAt, this.warning});
+
+  static const notLinked = ScheduleSyncInfo(linked: false);
+}
+
 class MyGroupsLoaded extends MyGroupsState {
   final MyGroups data;
-  const MyGroupsLoaded(this.data);
+  final ScheduleSyncInfo sync;
+  const MyGroupsLoaded(this.data, {this.sync = ScheduleSyncInfo.notLinked});
 }
 
 class MyGroupsError extends MyGroupsState {

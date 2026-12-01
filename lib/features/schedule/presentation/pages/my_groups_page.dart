@@ -2,8 +2,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/di/injection.dart';
+import '../../../../core/utils/date_labels.dart';
 import '../../../../core/widgets/state_views.dart';
 import '../../../history/presentation/pages/history_page.dart';
+import '../../../settings/presentation/cubit/settings_cubit.dart';
 import '../../../settings/presentation/pages/settings_page.dart';
 import '../../../tasks/presentation/pages/task_picker_page.dart';
 import '../../domain/usecases/schedule_usecases.dart';
@@ -47,7 +49,11 @@ class _MyGroupsView extends StatelessWidget {
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined),
-            onPressed: () => _open(context, const SettingsPage()),
+            onPressed: () {
+              // Instructor list may have changed after a schedule refresh.
+              context.read<SettingsCubit>().load();
+              _open(context, const SettingsPage());
+            },
           ),
         ],
       ),
@@ -69,10 +75,14 @@ class _MyGroupsView extends StatelessWidget {
             actionLabel: 'Open settings',
             onAction: () => _open(context, const SettingsPage()),
           ),
-          MyGroupsLoaded(:final data) => RefreshIndicator(
-            onRefresh: () => context.read<MyGroupsCubit>().load(silent: true),
+          MyGroupsLoaded(:final data, :final sync) => RefreshIndicator(
+            onRefresh: () => context.read<MyGroupsCubit>().load(
+              silent: true,
+              forceRefresh: true,
+            ),
             child: _GroupsList(
               data: data,
+              sync: sync,
               onTap: (g) => _open(context, TaskPickerPage(group: g.group)),
             ),
           ),
@@ -84,12 +94,18 @@ class _MyGroupsView extends StatelessWidget {
 
 class _GroupsList extends StatelessWidget {
   final MyGroups data;
+  final ScheduleSyncInfo sync;
   final ValueChanged<GroupOverview> onTap;
-  const _GroupsList({required this.data, required this.onTap});
+  const _GroupsList({
+    required this.data,
+    required this.sync,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final children = <Widget>[
+      if (sync.linked) _SyncBanner(sync),
       _DayHeader('Today · ${data.today.label}', highlighted: true),
       if (data.todayGroups.isEmpty)
         const Padding(
@@ -109,6 +125,72 @@ class _GroupsList extends StatelessWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       itemCount: children.length,
       itemBuilder: (_, i) => children[i],
+    );
+  }
+}
+
+/// "Schedule updated today 8:02 AM", or a warning when today's download
+/// failed and an older copy is shown.
+class _SyncBanner extends StatelessWidget {
+  final ScheduleSyncInfo sync;
+  const _SyncBanner(this.sync);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final updatedAt = sync.updatedAt;
+    final String updated;
+    if (updatedAt == null) {
+      updated = 'never downloaded';
+    } else {
+      final day = shortDateLabel(updatedAt);
+      final time = TimeOfDay.fromDateTime(updatedAt).format(context);
+      updated = '${day == 'Today' ? 'today' : day} $time';
+    }
+    final warning = sync.warning;
+
+    if (warning == null) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Row(
+          children: [
+            Icon(Icons.cloud_done_outlined, size: 16, color: scheme.primary),
+            const SizedBox(width: 6),
+            Text(
+              'Schedule updated $updated · pull to refresh',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Card(
+        color: scheme.errorContainer,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.cloud_off_outlined, color: scheme.onErrorContainer),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Couldn\'t update the schedule (copy from $updated '
+                  'is shown).\n$warning',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onErrorContainer,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

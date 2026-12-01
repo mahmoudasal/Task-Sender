@@ -3,17 +3,58 @@ import 'dart:typed_data';
 
 import '../../../core/error/api_result.dart';
 import '../../../core/error/failure.dart';
+import '../../../core/network/http_downloader.dart';
 import '../domain/entities/parsed_schedule.dart';
 import '../domain/repositories/schedule_repository.dart';
 import 'parser/schedule_parser.dart';
 import 'schedule_local_data_source.dart';
+import 'schedule_remote_data_source.dart';
 
 class ScheduleRepositoryImpl implements ScheduleRepository {
   final ScheduleLocalDataSource _local;
+  final ScheduleRemoteDataSource _remote;
   final ScheduleParser _parser;
   ParsedSchedule? _cache;
 
-  ScheduleRepositoryImpl(this._local, this._parser);
+  ScheduleRepositoryImpl(this._local, this._remote, this._parser);
+
+  @override
+  Future<ApiResult<ParsedSchedule>> downloadSchedule(String exportUrl) async {
+    final Uint8List bytes;
+    try {
+      bytes = await _remote.download(exportUrl);
+    } on DownloadException catch (e) {
+      return Err(switch (e.error) {
+        DownloadError.offline => const NetworkFailure(
+          'No internet connection. Showing the last saved schedule.',
+        ),
+        DownloadError.notShared => const ValidationFailure(
+          'The sheet is not public. In Google Sheets: Share → General '
+          'access → "Anyone with the link" (Viewer).',
+        ),
+        DownloadError.notFound => const ValidationFailure(
+          'That Google Sheet was not found. Check the link.',
+        ),
+        DownloadError.invalidContent => const ParseFailure(
+          'The link did not return a spreadsheet.',
+        ),
+      });
+    } catch (e) {
+      return const Err(NetworkFailure('Could not download the schedule.'));
+    }
+
+    // Parse before storing so a bad download never replaces a good copy.
+    final parsed = await _parse(bytes);
+    if (parsed case Err(:final failure)) return Err(failure);
+    try {
+      await _local.store(bytes);
+    } catch (e) {
+      return const Err(StorageFailure('Could not save the schedule file.'));
+    }
+    final schedule = parsed.dataOrNull!;
+    _cache = schedule;
+    return Success(schedule);
+  }
 
   @override
   Future<ApiResult<ParsedSchedule?>> importSchedule() async {

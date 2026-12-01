@@ -6,6 +6,10 @@ abstract interface class ScheduleRepository {
   /// copy. Success(null) means the user cancelled.
   Future<ApiResult<ParsedSchedule?>> importSchedule();
 
+  /// Downloads the workbook at [exportUrl], validates it, and replaces the
+  /// stored copy. On failure the previous copy is kept.
+  Future<ApiResult<ParsedSchedule>> downloadSchedule(String exportUrl);
+
   /// The stored schedule. Success(null) when nothing was imported yet.
   Future<ApiResult<ParsedSchedule?>> getSchedule();
 }
