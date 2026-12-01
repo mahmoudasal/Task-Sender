@@ -59,8 +59,9 @@ The original `Discovery Content 2025` tree mixes slides, code and kit files.
 `tool/build_tasks_folder.py` copies only the send-ready PDFs (session
 summaries, task/homework sheets, parent summaries) into a clean
 `Discovery Tasks` folder with consistent names, plus a `MAP.csv`
-(new path → original path). The original is never modified. By default only
-`Programming Content/` is included; pass `--only ""` to add Kits and Robot.
+(new path → original path). The original is never modified. By default
+`Programming Content/` and `AI/` are included; pass `--only ""` to add Kits
+and Robot. Solution / answer-key PDFs are never copied.
 
 From a copy of the content on the PC (recommended — the PC copy is newest):
 

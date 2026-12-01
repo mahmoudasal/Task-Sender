@@ -36,6 +36,7 @@ void main() {
 
   group('real "Discovery Tasks" folder names', () {
     const real = [
+      'AI',
       'C++',
       'ESS - Spike Essential',
       'Lego',
@@ -57,6 +58,8 @@ void main() {
       'wedo': 'Wedo',
       'Lego': 'Lego',
       'ESS': 'ESS - Spike Essential',
+      'AI': 'AI',
+      'Ai': 'AI',
     };
     for (final MapEntry(key: course, value: folder) in expected.entries) {
       test('"$course" → "$folder"', () {

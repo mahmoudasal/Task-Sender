@@ -21,7 +21,8 @@ Two modes:
       python tool/build_tasks_folder.py phone pdfs.txt build.sh MAP.csv
       adb push build.sh MAP.csv /data/local/tmp/ && adb shell sh /data/local/tmp/build.sh
 
-Both accept --only "Programming Content/" (default; "" = everything).
+Both accept --only PREFIX (repeatable). Default: "Programming Content/" and
+"AI/"; --only "" takes everything (Kits, Robot, …).
 A MAP.csv (new path → original path) is written into the output folder.
 
 To change where a file goes, edit RULES below. Each rule is
@@ -45,6 +46,26 @@ RULES = [
     (r"For Parents OLD/", None, None, None),             # outdated copies
     (r"_task_ans\.pdf$", None, None, None),              # answer keys
     (r"CSS Basic  \(LEVEL 2\)/S5/Task/", None, None, None),  # misplaced HTML file
+
+    # ---- AI track (top-level "AI/", lvl1 … lvl7) -----------------------
+    # Solutions / answer keys are never copied.
+    (r"_Solution\.pdf$", None, None, None),
+    (rf"^\./AI/lvl1/Level1_Session{N}_Task\.pdf$",
+     "AI", "L1 - Python Basics", "Session {1} - Task"),
+    (rf"^\./AI/lvl2/Level2_Session{N}_Task\.pdf$",
+     "AI", "L2 - Python OOP", "Session {1} - Task"),
+    (rf"^\./AI/lvl2/Level2_Session{N}\.pdf$",
+     "AI", "L2 - Python OOP", "Session {1} - Summary"),
+    (rf"^\./AI/lvl3/L3_S{N}_[^/]+\.pdf$",
+     "AI", "L3 - Statistics", "Session {1} - Summary"),
+    (rf"^\./AI/lvl4/Level4_NumPy_Session{N}_[^/]+\.pdf$",
+     "AI", "L4 - NumPy", "Session {1} - Summary"),
+    (rf"^\./AI/lvl5/L5_S{N}_[^/]+\.pdf$",
+     "AI", "L5 - Pandas", "Session {1} - Summary"),
+    (rf"^\./AI/lvl6/Level6_ML_Session{N}_[^/]+\.pdf$",
+     "AI", "L6 - ML Foundations", "Session {1} - Summary"),
+    (rf"^\./AI/lvl7[^/]*/Level7_Classification_Session{N}_[^/]+\.pdf$",
+     "AI", "L7 - Classification", "Session {1} - Summary"),
 
     # ---- Robotics -----------------------------------------------------
     (rf"^\./robot/Level {N}/[Pp]arents/Robotics Course Level \d+ ?_Session {N}\.pdf$",
@@ -105,6 +126,8 @@ RULES = [
      "Web", "L{2} - {1}", "Session {3} - Homework"),
 ]
 
+DEFAULT_ONLY = ("Programming Content/", "AI/")
+
 COMPILED = [(re.compile(p), c, l, s) for p, c, l, s in RULES]
 
 
@@ -134,9 +157,13 @@ def sh_quote(s: str) -> str:
 
 
 def map_paths(paths, only):
-    """Returns [(source_path, new_relative_path)] or raises on duplicates."""
+    """Returns [(source_path, new_relative_path)] or raises on duplicates.
+
+    [only] is a list of path prefixes; an empty string matches everything.
+    """
+    prefixes = tuple(only)
     mapped, seen = [], {}
-    for path in sorted(p for p in paths if p[2:].startswith(only)):
+    for path in sorted(p for p in paths if p[2:].startswith(prefixes)):
         target = classify(path)
         if target is None:
             continue
@@ -239,10 +266,14 @@ def main() -> int:
     phone.add_argument("--dst", default="/sdcard/Discovery Tasks")
 
     for p in (local, phone):
-        p.add_argument("--only", default="Programming Content/",
-                       help='only take PDFs under this path ("" = everything)')
+        p.add_argument("--only", action="append",
+                       help='only take PDFs under this path; repeatable '
+                            '(default: "Programming Content/" and "AI/"; '
+                            '"" = everything)')
 
     args = ap.parse_args()
+    if not args.only:
+        args.only = list(DEFAULT_ONLY)
     return run_local(args) if args.mode == "local" else run_phone(args)
 
 
