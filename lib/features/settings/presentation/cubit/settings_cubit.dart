@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/error/api_result.dart';
 import '../../../../core/presentation/failure_message.dart';
+import '../../../schedule/domain/usecases/online_schedule_usecases.dart';
 import '../../../schedule/domain/usecases/schedule_usecases.dart';
 import '../../../sending/domain/caption_templater.dart';
 import '../../../sending/domain/usecases/sending_usecases.dart';
@@ -20,6 +21,8 @@ class SettingsCubit extends Cubit<SettingsState> {
   final ImportSchedule _importSchedule;
   final GetInstructors _getInstructors;
   final GetInstalledWhatsAppApps _getInstalledApps;
+  final LinkOnlineSchedule _linkSchedule;
+  final UnlinkOnlineSchedule _unlinkSchedule;
 
   SettingsCubit(
     this._getSettings,
@@ -29,6 +32,8 @@ class SettingsCubit extends Cubit<SettingsState> {
     this._importSchedule,
     this._getInstructors,
     this._getInstalledApps,
+    this._linkSchedule,
+    this._unlinkSchedule,
   ) : super(const SettingsInitial());
 
   /// Settings are available synchronously even before [load] finishes.
@@ -93,9 +98,36 @@ class SettingsCubit extends Cubit<SettingsState> {
       case Err(:final failure):
         return failureMessage(failure);
       case Success(:final data):
-        if (data != null) _emitLoaded((s) => s.copyWith(instructors: data));
+        if (data != null) {
+          _emitLoaded(
+            (s) => s.copyWith(settings: _getSettings(), instructors: data),
+          );
+        }
         return null;
     }
+  }
+
+  /// Links the schedule to a Google Sheet and downloads it right away.
+  /// Returns an error message, or `null` on success.
+  Future<String?> linkOnlineSchedule(String link) async {
+    final result = await _linkSchedule(link);
+    switch (result) {
+      case Err(:final failure):
+        return failureMessage(failure);
+      case Success(:final data):
+        _emitLoaded(
+          (s) => s.copyWith(settings: _getSettings(), instructors: data),
+        );
+        return null;
+    }
+  }
+
+  /// Stops refreshing from the Google Sheet; keeps the last copy.
+  Future<String?> unlinkOnlineSchedule() async {
+    final result = await _unlinkSchedule();
+    if (result case Err(:final failure)) return failureMessage(failure);
+    _emitLoaded((s) => s.copyWith(settings: _getSettings()));
+    return null;
   }
 
   String previewCaption(String template) =>

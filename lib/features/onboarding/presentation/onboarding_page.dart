@@ -1,11 +1,13 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../schedule/presentation/pages/my_groups_page.dart';
 import '../../settings/presentation/cubit/settings_cubit.dart';
 import '../../settings/presentation/cubit/settings_state.dart';
 import '../../settings/presentation/widgets/settings_dialogs.dart';
+import '../../tasks/presentation/widgets/drive_tasks_flow.dart';
 
 /// First-launch wizard: folder → sheet → instructor → number → app.
 class OnboardingPage extends StatefulWidget {
@@ -23,6 +25,11 @@ class _Step {
   final String? Function(SettingsLoaded s) doneLabel;
   final Future<String?> Function(BuildContext context, SettingsLoaded s) run;
 
+  /// Optional second way to complete the step (shown as a text button).
+  final String? secondaryLabel;
+  final Future<String?> Function(BuildContext context, SettingsLoaded s)?
+  runSecondary;
+
   const _Step({
     required this.icon,
     required this.title,
@@ -30,6 +37,8 @@ class _Step {
     required this.actionLabel,
     required this.doneLabel,
     required this.run,
+    this.secondaryLabel,
+    this.runSecondary,
   });
 }
 
@@ -38,23 +47,51 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   late final List<_Step> _steps = [
     _Step(
-      icon: Icons.folder_outlined,
-      title: 'Pick your tasks folder',
+      icon: Icons.cloud_download_outlined,
+      title: 'Get the tasks',
       description:
-          'Choose the root folder that holds Course / Level / Session.pdf.',
-      actionLabel: 'Pick folder',
-      doneLabel: (s) => s.settings.tasksFolder?.name,
-      run: (context, _) => context.read<SettingsCubit>().pickTasksFolder(),
+          'Download the tasks from Google Drive once. After that, tasks are '
+          'sent from the phone, even offline.',
+      actionLabel: 'Download from Google Drive',
+      doneLabel: (s) => switch (s.settings.tasksFolder) {
+        final f? when f.isDownloaded => '${f.name} (from Google Drive)',
+        final f? => f.name,
+        null => null,
+      },
+      run: (context, _) async {
+        await downloadTasksFromDriveFlow(context);
+        return null; // the download dialog already showed any error
+      },
+      secondaryLabel: 'Use a folder already on this phone',
+      runSecondary: (context, _) =>
+          context.read<SettingsCubit>().pickTasksFolder(),
     ),
     _Step(
       icon: Icons.table_chart_outlined,
-      title: 'Import the schedule',
-      description: 'Pick the schedule .xlsx file. A copy is kept in the app.',
-      actionLabel: 'Import .xlsx',
+      title: 'Your schedule',
+      description:
+          'Paste the Google Sheets link so the schedule updates the first '
+          'time you open the app each day. Or import an .xlsx file.',
+      actionLabel: 'Paste Google Sheets link',
       doneLabel: (s) => s.instructors.isEmpty
           ? null
-          : '${s.instructors.length} instructors found',
-      run: (context, _) => context.read<SettingsCubit>().importSchedule(),
+          : [
+              if (s.settings.scheduleUrl != null) 'Google Sheets',
+              '${s.instructors.length} instructors found',
+            ].join(' · '),
+      run: (context, s) async {
+        final cubit = context.read<SettingsCubit>();
+        final link = await showScheduleLinkDialog(
+          context,
+          initial: AppConfig.scheduleSheetLink.isEmpty
+              ? null
+              : AppConfig.scheduleSheetLink,
+        );
+        return link == null ? null : cubit.linkOnlineSchedule(link);
+      },
+      secondaryLabel: 'Import .xlsx file instead',
+      runSecondary: (context, _) =>
+          context.read<SettingsCubit>().importSchedule(),
     ),
     _Step(
       icon: Icons.person_outline,
@@ -119,8 +156,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
     ),
   ];
 
-  Future<void> _runStep(SettingsLoaded state) async {
-    final error = await _steps[_index].run(context, state);
+  Future<void> _runStep(SettingsLoaded state, {bool secondary = false}) async {
+    final step = _steps[_index];
+    final action = secondary ? step.runSecondary : step.run;
+    if (action == null) return;
+    final error = await action(context, state);
     if (error != null && mounted) showSnack(context, error);
   }
 
@@ -187,6 +227,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     icon: Icon(done == null ? step.icon : Icons.edit_outlined),
                     label: Text(done == null ? step.actionLabel : 'Change'),
                   ),
+                  if (step.secondaryLabel != null)
+                    TextButton(
+                      onPressed: () => _runStep(state, secondary: true),
+                      child: Text(step.secondaryLabel!),
+                    ),
                   if (done != null) ...[
                     const SizedBox(height: 12),
                     Row(

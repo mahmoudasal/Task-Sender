@@ -140,3 +140,120 @@ Future<String?> showInstructorDialog(
     ),
   );
 }
+
+/// Asks for the schedule's Google Sheets link. Returns the text, or null.
+Future<String?> showScheduleLinkDialog(
+  BuildContext context, {
+  String? initial,
+}) {
+  return _showLinkDialog(
+    context,
+    title: 'Google Sheets link',
+    hint: 'https://docs.google.com/spreadsheets/d/…',
+    help:
+        'In Sheets: Share → General access → "Anyone with the link" '
+        '(Viewer), then Copy link. The app downloads it the first time you '
+        'open it each day.',
+    initial: initial,
+  );
+}
+
+/// Asks for the Google Drive link of the tasks .zip. Returns the text, or
+/// null.
+Future<String?> showTasksLinkDialog(BuildContext context, {String? initial}) {
+  return _showLinkDialog(
+    context,
+    title: 'Tasks on Google Drive',
+    hint: 'https://drive.google.com/drive/folders/…',
+    help:
+        'Link to the tasks folder on Drive (Course / Level / Session.pdf), '
+        'shared with "Anyone with the link". A .zip of it also works. The '
+        'app downloads it once and sends tasks from the phone.',
+    initial: initial,
+  );
+}
+
+Future<String?> _showLinkDialog(
+  BuildContext context, {
+  required String title,
+  required String hint,
+  required String help,
+  String? initial,
+}) {
+  return showDialog<String>(
+    context: context,
+    builder: (_) =>
+        _LinkDialog(title: title, hint: hint, help: help, initial: initial),
+  );
+}
+
+class _LinkDialog extends StatefulWidget {
+  final String title;
+  final String hint;
+  final String help;
+  final String? initial;
+  const _LinkDialog({
+    required this.title,
+    required this.hint,
+    required this.help,
+    this.initial,
+  });
+
+  @override
+  State<_LinkDialog> createState() => _LinkDialogState();
+}
+
+class _LinkDialogState extends State<_LinkDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initial ?? '');
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final text = _controller.text.trim();
+    if (text.isNotEmpty) Navigator.of(context).pop(text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            keyboardType: TextInputType.url,
+            maxLines: 3,
+            minLines: 1,
+            decoration: InputDecoration(
+              hintText: widget.hint,
+              prefixIcon: const Icon(Icons.link),
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+          const SizedBox(height: 12),
+          Text(widget.help, style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Continue')),
+      ],
+    );
+  }
+}
