@@ -49,3 +49,4 @@ app.*.map.json
 
 # Tasks content copied from the phone (large, not app source)
 /Discovery Content 2025/
+/out/

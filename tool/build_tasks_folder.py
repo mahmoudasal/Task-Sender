@@ -4,14 +4,25 @@ from the messy "Discovery Content 2025" content tree.
 Only send-ready PDFs (parent summaries, homework/tasks, session summaries)
 are copied; the original folder is never modified.
 
-Usage:
-    python tool/build_tasks_folder.py <pdf_list.txt> <out_script.sh> <map.csv>
-        [--src "/sdcard/Discovery Content 2025"] [--dst "/sdcard/Discovery Tasks"]
-        [--only "Programming Content/"]   (default; pass --only "" for all)
+Two modes:
 
-<pdf_list.txt> is the output of `find . -type f -iname "*.pdf"` run inside
-the source folder. The generated shell script does the copying (run it on
-the phone with `adb shell sh`); map.csv lists source → destination.
+  local  — build the clean folder on this PC from a local copy of the
+           content, then push it to the phone with adb:
+      python tool/build_tasks_folder.py local "Discovery Content 2025" out/"Discovery Tasks"
+      adb shell rm -rf "/sdcard/Discovery Tasks"
+      adb push out/"Discovery Tasks" /sdcard/
+
+  local --zip — also writes out/"Discovery Tasks.zip": upload it to Google
+           Drive, share "Anyone with the link", and paste that link in the
+           app (Get the tasks → Download from Google Drive).
+
+  phone  — build it on the phone from the copy already there:
+      adb shell 'cd "/sdcard/Discovery Content 2025" && find . -type f -iname "*.pdf"' > pdfs.txt
+      python tool/build_tasks_folder.py phone pdfs.txt build.sh MAP.csv
+      adb push build.sh MAP.csv /data/local/tmp/ && adb shell sh /data/local/tmp/build.sh
+
+Both accept --only "Programming Content/" (default; "" = everything).
+A MAP.csv (new path → original path) is written into the output folder.
 
 To change where a file goes, edit RULES below. Each rule is
 (regex on the source path, course, level, session-name template); regex
@@ -20,7 +31,9 @@ groups are available in level/session as {1}, {2}, ...
 
 import argparse
 import csv
+import os
 import re
+import shutil
 import sys
 
 N = r"(\d+)"
@@ -56,12 +69,12 @@ RULES = [
      "Wedo", "Advanced L{1}", "Session {2}"),
 
     # ---- Programming: task sheets --------------------------------------
-    (rf"^\./Programming Content/Python \(LEVEL4\)/Python Basic \(LEVEL 1\)/LEVEL 1 TASKS/Python L1 Task {N}\.pdf$",
-     "Python", "L1 - Basic", "Task {1}"),
-    (rf"^\./Programming Content/Python \(LEVEL4\)/Python Problem Solving \(LEVEL 2\)/LEVEL 2 TASKS/Python L2 Task {N}\.pdf$",
-     "Python", "L2 - Problem Solving", "Task {1}"),
-    (rf"^\./Programming Content/Python \(LEVEL4\)/Python Advanced OOP \(LEVEL 3\)/LEVEL 3 TASKS/Python L3 Task {N}\.pdf$",
-     "Python", "L3 - Advanced OOP", "Task {1}"),
+    # Python (LEVEL4), 2025-12 layout: "L<n>- <name>/s<k>/{Summary session k,taskk}.pdf"
+    (rf"^\./Programming Content/Python \(LEVEL4\)/L{N}- Python ([^/]+)/s{N}/Summary session \d+\.pdf$",
+     "Python", "L{1} - {2}", "Session {3} - Summary"),
+    (rf"^\./Programming Content/Python \(LEVEL4\)/L{N}- Python ([^/]+)/s{N}/task\s*\d+\.pdf$",
+     "Python", "L{1} - {2}", "Session {3} - Task"),
+
     (rf"^\./Programming Content/C\+\+ \(LEVEL 5\)/LEVEL {N}/LEVEL \d+ TASKS/C\+\+ L\d+ Task {N}\.pdf$",
      "C++", "L{1}", "Task {2}"),
     (rf"^\./Programming Content/Mobile App \(LEVEL 2\)/App Inventor Basic \(LEVEL 1\)/Mobile app Tasks \(Level 1\)/Mobile App Task {N}\.pdf$",
@@ -120,38 +133,78 @@ def sh_quote(s: str) -> str:
     return "'" + s.replace("'", "'\\''") + "'"
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("pdf_list")
-    ap.add_argument("out_script")
-    ap.add_argument("map_csv")
-    ap.add_argument("--src", default="/sdcard/Discovery Content 2025")
-    ap.add_argument("--dst", default="/sdcard/Discovery Tasks")
-    ap.add_argument(
-        "--only",
-        default="Programming Content/",
-        help="only take PDFs whose path starts with this (\"\" = everything)",
-    )
-    args = ap.parse_args()
-
-    with open(args.pdf_list, encoding="utf-8") as f:
-        paths = sorted(
-            line.strip()
-            for line in f
-            if line.strip() and line.strip()[2:].startswith(args.only)
-        )
-
+def map_paths(paths, only):
+    """Returns [(source_path, new_relative_path)] or raises on duplicates."""
     mapped, seen = [], {}
-    for path in paths:
+    for path in sorted(p for p in paths if p[2:].startswith(only)):
         target = classify(path)
         if target is None:
             continue
         rel = "/".join(target)
         if rel in seen:
-            print(f"DUPLICATE target {rel}:\n  {seen[rel]}\n  {path}", file=sys.stderr)
-            return 1
+            raise SystemExit(f"DUPLICATE target {rel}:\n  {seen[rel]}\n  {path}")
         seen[rel] = path
         mapped.append((path, rel))
+    return mapped
+
+
+def write_map(path, mapped):
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["new_path", "original_path"])
+        for src, rel in mapped:
+            w.writerow([rel, src[2:]])
+
+
+def run_local(args) -> int:
+    src_root = os.path.abspath(args.src_dir)
+    out_root = os.path.abspath(args.out_dir)
+    if not os.path.isdir(src_root):
+        raise SystemExit(f"Source folder not found: {src_root}")
+    try:
+        inside = os.path.commonpath([src_root, out_root]) == src_root
+    except ValueError:  # different drives on Windows
+        inside = False
+    if inside:
+        raise SystemExit("The output folder must not be inside the source folder.")
+
+    paths = []
+    for dirpath, _, files in os.walk(src_root):
+        for name in files:
+            if name.lower().endswith(".pdf"):
+                rel = os.path.relpath(os.path.join(dirpath, name), src_root)
+                paths.append("./" + rel.replace(os.sep, "/"))
+    mapped = map_paths(paths, args.only)
+
+    if os.path.exists(out_root):
+        if not os.path.isfile(os.path.join(out_root, "MAP.csv")):
+            raise SystemExit(
+                f"{out_root} exists and was not made by this tool; refusing to replace it."
+            )
+        shutil.rmtree(out_root)
+    for src, rel in mapped:
+        dst = os.path.join(out_root, *rel.split("/"))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(os.path.join(src_root, *src[2:].split("/")), dst)
+    write_map(os.path.join(out_root, "MAP.csv"), mapped)
+    print(f"{len(mapped)} PDFs copied into {out_root}")
+
+    if args.zip:
+        # "<out>/../Discovery Tasks.zip" containing the "Discovery Tasks/" folder,
+        # ready to upload to Google Drive for the app's "Download from Drive".
+        parent, name = os.path.split(out_root)
+        archive = shutil.make_archive(
+            os.path.join(parent, name), "zip", root_dir=parent, base_dir=name
+        )
+        size_mb = os.path.getsize(archive) / (1024 * 1024)
+        print(f"Zip for Google Drive: {archive} ({size_mb:.1f} MB)")
+    return 0
+
+
+def run_phone(args) -> int:
+    with open(args.pdf_list, encoding="utf-8") as f:
+        paths = [line.strip() for line in f if line.strip()]
+    mapped = map_paths(paths, args.only)
 
     with open(args.out_script, "w", encoding="utf-8", newline="\n") as out:
         out.write("set -e\n")
@@ -162,15 +215,35 @@ def main() -> int:
             out.write(f"cp {sh_quote(args.src + '/' + src[2:])} {sh_quote(dst)}\n")
         out.write(f"cp /data/local/tmp/MAP.csv {sh_quote(args.dst + '/MAP.csv')}\n")
         out.write(f"echo copied {len(mapped)} files\n")
-
-    with open(args.map_csv, "w", encoding="utf-8-sig", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["new_path", "original_path"])
-        for src, rel in mapped:
-            w.writerow([rel, src[2:]])
-
+    write_map(args.map_csv, mapped)
     print(f"{len(mapped)} of {len(paths)} PDFs mapped")
     return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="mode", required=True)
+
+    local = sub.add_parser("local", help="build the folder on this PC")
+    local.add_argument("src_dir")
+    local.add_argument("out_dir")
+    local.add_argument("--zip", action="store_true",
+                       help="also write <out_dir>.zip to upload to Google Drive")
+
+    phone = sub.add_parser("phone", help="generate a script that builds it on the phone")
+    phone.add_argument("pdf_list")
+    phone.add_argument("out_script")
+    phone.add_argument("map_csv")
+    phone.add_argument("--src", default="/sdcard/Discovery Content 2025")
+    phone.add_argument("--dst", default="/sdcard/Discovery Tasks")
+
+    for p in (local, phone):
+        p.add_argument("--only", default="Programming Content/",
+                       help='only take PDFs under this path ("" = everything)')
+
+    args = ap.parse_args()
+    return run_local(args) if args.mode == "local" else run_phone(args)
 
 
 if __name__ == "__main__":
