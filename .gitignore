@@ -51,3 +51,6 @@ app.*.map.json
 /Discovery Content 2025/
 /out/
 /Discovery Tasks/
+
+# Real schedule (personal data) - kept locally for parser tests, never pushed
+/test/fixtures/schedule.xlsx
