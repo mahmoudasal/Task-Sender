@@ -6,7 +6,8 @@ String failureMessage(Failure failure) => switch (failure) {
   ParseFailure(:final message) ||
   FolderPermissionFailure(:final message) ||
   FileNotFoundFailure(:final message) ||
-  AppNotInstalledFailure(:final message) => message,
+  AppNotInstalledFailure(:final message) ||
+  NetworkFailure(:final message) => message,
   StorageFailure(:final message) => '$message Please try again.',
   UnexpectedFailure() => 'Something went wrong. Please try again.',
 };

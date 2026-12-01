@@ -38,6 +38,11 @@ class ValidationFailure extends Failure {
   const ValidationFailure(super.message);
 }
 
+/// No connection, timeout, or the server could not be reached.
+class NetworkFailure extends Failure {
+  const NetworkFailure(super.message);
+}
+
 /// Anything not covered above.
 class UnexpectedFailure extends Failure {
   const UnexpectedFailure(super.message);

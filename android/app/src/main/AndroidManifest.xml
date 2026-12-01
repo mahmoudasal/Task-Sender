@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Downloads the schedule from its Google Sheets link. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:label="Task Sender"
         android:name="${applicationName}"
