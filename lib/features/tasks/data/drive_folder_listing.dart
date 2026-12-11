@@ -1,3 +1,5 @@
+import '../../../core/utils/file_names.dart';
+
 /// One item of a public Google Drive folder.
 class DriveFolderEntry {
   final String id;
@@ -10,7 +12,10 @@ class DriveFolderEntry {
     required this.isFolder,
   });
 
-  bool get isPdf => !isFolder && name.toLowerCase().endsWith('.pdf');
+  bool get isPdf => !isFolder && isPdfFileName(name);
+
+  /// Task videos stored next to their PDF ("Task 1.mp4").
+  bool get isVideo => !isFolder && isVideoFileName(name);
 }
 
 /// A parsed `drive.google.com/embeddedfolderview?id=…` page: Google's

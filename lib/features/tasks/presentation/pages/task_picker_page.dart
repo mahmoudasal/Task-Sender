@@ -180,6 +180,15 @@ class _Picker extends StatelessWidget {
                 return ListTile(
                   leading: const Icon(Icons.picture_as_pdf_outlined),
                   title: Text(session.name),
+                  subtitle: session.hasVideo
+                      ? const Row(
+                          children: [
+                            Icon(Icons.videocam_outlined, size: 16),
+                            SizedBox(width: 4),
+                            Text('+ video, sent together'),
+                          ],
+                        )
+                      : null,
                   trailing: sentAt == null
                       ? const Icon(Icons.chevron_right)
                       : _SentBadge(sentAt),

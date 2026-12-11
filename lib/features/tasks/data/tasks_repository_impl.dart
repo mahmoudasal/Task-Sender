@@ -6,6 +6,7 @@ import '../../../core/error/api_result.dart';
 import '../../../core/error/failure.dart';
 import '../../../core/network/http_downloader.dart';
 import '../../../core/platform/native_bridge.dart';
+import '../../../core/utils/file_names.dart';
 import '../../../core/utils/natural_sort.dart';
 import '../../settings/domain/entities/app_settings.dart';
 import '../domain/drive_link.dart';
@@ -118,17 +119,38 @@ class TasksRepositoryImpl implements TasksRepository {
         root.uri,
         documentId: documentId,
       );
-      final items =
-          docs
-              .where(
-                (d) => directories
-                    ? d.isDirectory
-                    : !d.isDirectory && d.name.toLowerCase().endsWith('.pdf'),
-              )
-              .where((d) => d.name.isNotEmpty && !d.name.startsWith('.'))
-              .map((d) => FolderItem(id: d.id, name: d.name))
-              .toList()
-            ..sort((a, b) => naturalCompare(a.name, b.name));
+      final visible = docs.where(
+        (d) => d.name.isNotEmpty && !d.name.startsWith('.'),
+      );
+      final List<FolderItem> items;
+      if (directories) {
+        items = [
+          for (final d in visible)
+            if (d.isDirectory) FolderItem(id: d.id, name: d.name),
+        ];
+      } else {
+        // A video with the same name as a PDF ("Task 1.mp4" next to
+        // "Task 1.pdf") is sent together with it.
+        final videosByStem = <String, List<FolderItem>>{};
+        for (final d in visible) {
+          if (!d.isDirectory && isVideoFileName(d.name)) {
+            videosByStem
+                .putIfAbsent(fileStem(d.name).toLowerCase(), () => [])
+                .add(FolderItem(id: d.id, name: d.name));
+          }
+        }
+        items = [
+          for (final d in visible)
+            if (!d.isDirectory && isPdfFileName(d.name))
+              FolderItem(
+                id: d.id,
+                name: d.name,
+                attachments:
+                    videosByStem[fileStem(d.name).toLowerCase()] ?? const [],
+              ),
+        ];
+      }
+      items.sort((a, b) => naturalCompare(a.name, b.name));
       return Success(items);
     } on PlatformException catch (e) {
       return Err(_map(e));

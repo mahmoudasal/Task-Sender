@@ -3,12 +3,16 @@ import '../../domain/entities/send_mode.dart';
 /// What the preview screen shows.
 class SendInfo {
   final String fileName;
+
+  /// Files sent along with the PDF, e.g. "Task 1.mp4".
+  final List<String> attachmentNames;
   final String recipientNumber;
   final String appLabel;
   final String initialCaption;
 
   const SendInfo({
     required this.fileName,
+    this.attachmentNames = const [],
     required this.recipientNumber,
     required this.appLabel,
     required this.initialCaption,

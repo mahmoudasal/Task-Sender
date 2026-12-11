@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -219,6 +220,58 @@ void main() {
     ).called(1);
     expect(attempts, 2);
     expect(popped, [true]);
+  });
+
+  testWidgets('lists the task video that is sent with the PDF', (tester) async {
+    const withVideo = TaskFile(
+      course: FolderItem(id: 'c', name: 'Scratch'),
+      level: FolderItem(id: 'l', name: 'L1 - Basic'),
+      session: FolderItem(
+        id: 's',
+        name: 'Task 1.pdf',
+        attachments: [FolderItem(id: 'v', name: 'Task 1.mp4')],
+      ),
+    );
+    final cubit = SendCubit(buildCaption, getTarget, sendTask, recordSent)
+      ..start(_group, withVideo);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BlocProvider.value(value: cubit, child: const SendView()),
+      ),
+    );
+    expect(find.text('Task 1.pdf'), findsOneWidget);
+    expect(find.text('Task 1.mp4'), findsOneWidget);
+    expect(find.text('WhatsApp opens again for it after the PDF'), findsOneWidget);
+  });
+
+  testWidgets('copies the edited caption to the clipboard when sending', (
+    tester,
+  ) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await pumpSendView(tester);
+
+    await tester.enterText(find.byType(TextField), 'Python · Task 3');
+    await tester.tap(find.text('Send via WhatsApp'));
+    await tester.pumpAndSettle();
+
+    expect(copied, 'Python · Task 3');
+    verify(() => sendTask(_task, 'Python · Task 3', forceShareSheet: false))
+        .called(1);
   });
 
   testWidgets('missing number shows setup error', (tester) async {

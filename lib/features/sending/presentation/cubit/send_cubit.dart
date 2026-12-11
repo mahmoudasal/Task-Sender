@@ -36,6 +36,9 @@ class SendCubit extends Cubit<SendState> {
           SendReady(
             SendInfo(
               fileName: task.fileName,
+              attachmentNames: [
+                for (final a in task.session.attachments) a.name,
+              ],
               recipientNumber: data.recipientNumber,
               appLabel: data.app.label,
               initialCaption: _buildCaption(group, task),

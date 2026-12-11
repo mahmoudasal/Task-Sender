@@ -1,8 +1,10 @@
-"""Builds a clean "Course / Level / Session.pdf" tasks folder for Task Sender
+r"""Builds a clean "Course / Level / Session.pdf" tasks folder for Task Sender
 from the messy "Discovery Content 2025" content tree.
 
 Only send-ready PDFs (parent summaries, homework/tasks, session summaries)
-are copied; the original folder is never modified.
+are copied, plus the Scratch task videos, which are saved next to their PDF
+with the same name ("Task 1.pdf" + "Task 1.mp4") so the app sends them
+together. The original folder is never modified.
 
 Two modes:
 
@@ -17,7 +19,7 @@ Two modes:
            app (Get the tasks → Download from Google Drive).
 
   phone  — build it on the phone from the copy already there:
-      adb shell 'cd "/sdcard/Discovery Content 2025" && find . -type f -iname "*.pdf"' > pdfs.txt
+      adb shell 'cd "/sdcard/Discovery Content 2025" && find . -type f \( -iname "*.pdf" -o -iname "*.mp4" \)' > pdfs.txt
       python tool/build_tasks_folder.py phone pdfs.txt build.sh MAP.csv
       adb push build.sh MAP.csv /data/local/tmp/ && adb shell sh /data/local/tmp/build.sh
 
@@ -106,9 +108,9 @@ RULES = [
      "Web", "L7 - JS Project Junior", "Task {1}"),
 
     # ---- Scratch ---------------------------------------------------------
-    (rf"^\./Programming Content/Scratch \(LEVEL 1\)/Scratch \(L1 & L2\)/Scratch Basic \(LEVEL 1\)/Scratch Basic Tasks/[Tt]ask {N}/Task \d+\.pdf$",
+    (rf"^\./Programming Content/Scratch \(LEVEL 1\)/Scratch \(L1 & L2\)/Scratch Basic \(LEVEL 1\)/Scratch Basic Tasks/[Tt]ask {N}/[Tt]ask \d+\.(?:pdf|mp4)$",
      "Scratch", "L1 - Basic", "Task {1}"),
-    (rf"^\./Programming Content/Scratch \(LEVEL 1\)/Scratch \(L1 & L2\)/Scratch Advanced \(LEVEL 2\)/Scratch Advanced Tasks/Task {N} Adv/Task \d+ Adv\.pdf$",
+    (rf"^\./Programming Content/Scratch \(LEVEL 1\)/Scratch \(L1 & L2\)/Scratch Advanced \(LEVEL 2\)/Scratch Advanced Tasks/Task {N} Adv/[Tt]ask \d+ Adv\.(?:pdf|mp4)$",
      "Scratch", "L2 - Advanced", "Task {1}"),
     (r"^\./Programming Content/Scratch \(LEVEL 1\)/Scratch \(L1 & L2\)/Scratch Basic \(LEVEL 1\)/Summary/(.+?) ?-? ?Summary\.pdf$",
      "Scratch", "L1 - Basic", "Summary {1}"),
@@ -127,6 +129,10 @@ RULES = [
 ]
 
 DEFAULT_ONLY = ("Programming Content/", "AI/")
+
+# Files the tool looks at. Videos are only copied where a rule matches them
+# (Scratch task videos, sent together with their task PDF).
+INCLUDED_EXTENSIONS = (".pdf", ".mp4")
 
 COMPILED = [(re.compile(p), c, l, s) for p, c, l, s in RULES]
 
@@ -148,7 +154,8 @@ def classify(path: str):
             return None
         groups = {str(i): g for i, g in enumerate(m.groups(), start=1)}
         fmt = lambda t: tidy(re.sub(r"\{(\d+)\}", lambda x: groups[x.group(1)], t))
-        return course, fmt(level), fmt(session) + ".pdf"
+        ext = os.path.splitext(path)[1].lower()
+        return course, fmt(level), fmt(session) + ext
     return None
 
 
@@ -198,7 +205,7 @@ def run_local(args) -> int:
     paths = []
     for dirpath, _, files in os.walk(src_root):
         for name in files:
-            if name.lower().endswith(".pdf"):
+            if name.lower().endswith(INCLUDED_EXTENSIONS):
                 rel = os.path.relpath(os.path.join(dirpath, name), src_root)
                 paths.append("./" + rel.replace(os.sep, "/"))
     mapped = map_paths(paths, args.only)
@@ -214,7 +221,7 @@ def run_local(args) -> int:
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(os.path.join(src_root, *src[2:].split("/")), dst)
     write_map(os.path.join(out_root, "MAP.csv"), mapped)
-    print(f"{len(mapped)} PDFs copied into {out_root}")
+    print(f"{len(mapped)} files copied into {out_root}")
 
     if args.zip:
         # "<out>/../Discovery Tasks.zip" containing the "Discovery Tasks/" folder,

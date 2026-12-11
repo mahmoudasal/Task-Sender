@@ -4,7 +4,18 @@ import '../../../../core/utils/file_names.dart';
 class FolderItem {
   final String id;
   final String name;
-  const FolderItem({required this.id, required this.name});
+
+  /// Files sent together with this one: for a session PDF, a video with the
+  /// same name next to it ("Task 1.pdf" + "Task 1.mp4"). Empty for folders.
+  final List<FolderItem> attachments;
+
+  const FolderItem({
+    required this.id,
+    required this.name,
+    this.attachments = const [],
+  });
+
+  bool get hasVideo => attachments.any((a) => isVideoFileName(a.name));
 
   @override
   bool operator ==(Object other) =>
@@ -14,7 +25,8 @@ class FolderItem {
   int get hashCode => Object.hash(id, name);
 }
 
-/// A chosen session PDF: Root / course / level / session.pdf.
+/// A chosen session PDF: Root / course / level / session.pdf, plus any
+/// companion files (e.g. the Scratch task video).
 class TaskFile {
   final FolderItem course;
   final FolderItem level;
@@ -32,4 +44,7 @@ class TaskFile {
   String get sessionName => withoutPdfExtension(fileName);
 
   String get relativePath => '${course.name}/${level.name}/${session.name}';
+
+  /// Everything to send, PDF first.
+  List<FolderItem> get filesToSend => [session, ...session.attachments];
 }

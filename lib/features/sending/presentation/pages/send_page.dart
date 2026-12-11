@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -166,6 +169,18 @@ class _Form extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cubit = context.read<SendCubit>();
+
+    // WhatsApp often drops the text of a document share, so the caption is
+    // also put on the clipboard for a one-tap Paste.
+    // Best effort: copying must never block or break the send.
+    Future<void> send({bool forceShareSheet = false}) {
+      final text = caption.text;
+      unawaited(
+        Clipboard.setData(ClipboardData(text: text)).catchError((Object _) {}),
+      );
+      return cubit.send(text, forceShareSheet: forceShareSheet);
+    }
+
     return SafeArea(
       child: Column(
         children: [
@@ -174,12 +189,24 @@ class _Form extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               children: [
                 Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.picture_as_pdf_outlined),
-                    title: Text(info.fileName),
-                    subtitle: Text(
-                      'To +${info.recipientNumber} · ${info.appLabel}',
-                    ),
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.picture_as_pdf_outlined),
+                        title: Text(info.fileName),
+                        subtitle: Text(
+                          'To +${info.recipientNumber} · ${info.appLabel}',
+                        ),
+                      ),
+                      for (final name in info.attachmentNames)
+                        ListTile(
+                          leading: const Icon(Icons.videocam_outlined),
+                          title: Text(name),
+                          subtitle: const Text(
+                            'WhatsApp opens again for it after the PDF',
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -192,8 +219,9 @@ class _Form extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'WhatsApp opens with the PDF and caption ready. You still '
-                  'press send there.',
+                  'WhatsApp opens with the files attached. The caption is also '
+                  'copied: if WhatsApp does not show it, long-press the message '
+                  'box, tap Paste, then send.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -207,7 +235,7 @@ class _Form extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 FilledButton.icon(
-                  onPressed: busy ? null : () => cubit.send(caption.text),
+                  onPressed: busy ? null : send,
                   icon: busy
                       ? const SizedBox.square(
                           dimension: 18,
@@ -217,9 +245,7 @@ class _Form extends StatelessWidget {
                   label: Text('Send via ${info.appLabel}'),
                 ),
                 TextButton(
-                  onPressed: busy
-                      ? null
-                      : () => cubit.send(caption.text, forceShareSheet: true),
+                  onPressed: busy ? null : () => send(forceShareSheet: true),
                   child: const Text('Pick the chat myself'),
                 ),
               ],

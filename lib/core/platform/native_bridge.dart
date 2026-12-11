@@ -23,6 +23,19 @@ class NativeDocument {
   });
 }
 
+/// One file to share: where it is in the tasks tree, its name and type.
+class NativeShareFile {
+  final String documentId;
+  final String fileName;
+  final String mime;
+
+  const NativeShareFile({
+    required this.documentId,
+    required this.fileName,
+    required this.mime,
+  });
+}
+
 /// How the share intent was launched.
 enum NativeShareMode { direct, shareSheet }
 
@@ -80,21 +93,23 @@ class NativeBridge {
     return raw ?? const [];
   }
 
-  /// Copies the PDF to the app cache, shares it to [packageName], and
-  /// completes when the user comes back to the app.
-  Future<NativeShareMode> sharePdf({
+  /// Copies [files] (PDF first, then e.g. a task video) to the app cache,
+  /// shares them in one message to [packageName], and completes when the
+  /// user comes back to the app.
+  Future<NativeShareMode> shareFiles({
     required String treeUri,
-    required String documentId,
-    required String fileName,
+    required List<NativeShareFile> files,
     required String caption,
     required String packageName,
     required String jid,
     required bool forceShareSheet,
   }) async {
-    final mode = await _channel.invokeMethod<String>('sharePdf', {
+    final mode = await _channel.invokeMethod<String>('shareFiles', {
       'treeUri': treeUri,
-      'documentId': documentId,
-      'fileName': fileName,
+      'files': [
+        for (final f in files)
+          {'documentId': f.documentId, 'fileName': f.fileName, 'mime': f.mime},
+      ],
       'caption': caption,
       'packageName': packageName,
       'jid': jid,

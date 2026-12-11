@@ -218,6 +218,47 @@ void main() {
       );
     });
 
+    test('downloads a task video next to its PDF', () async {
+      serveHtml(
+        '/list/sr',
+        listing('Discovery Tasks', [('sc', 'Scratch', true)]),
+      );
+      serveHtml('/list/sc', listing('Scratch', [('sl1', 'L1 - Basic', true)]));
+      serveHtml(
+        '/list/sl1',
+        listing('L1 - Basic', [
+          ('t1', 'Task 1.pdf', false),
+          ('v1', 'Task 1.mp4', false),
+        ]),
+      );
+      served['/file/t1'] = '%PDF-1.7'.codeUnits;
+      // MP4 files start with a size + "ftyp" box.
+      served['/file/v1'] = [0, 0, 0, 24, ...'ftypmp42'.codeUnits];
+
+      final root = await folderSource.downloadFolder('sr');
+      final level = p.join(root.path, 'Scratch', 'L1 - Basic');
+      expect(File(p.join(level, 'Task 1.pdf')).existsSync(), isTrue);
+      expect(File(p.join(level, 'Task 1.mp4')).lengthSync(), 12);
+    });
+
+    test('an HTML page instead of a video fails the download', () {
+      serveHtml('/list/vr', listing('R', [('vc', 'Scratch', true)]));
+      serveHtml('/list/vc', listing('Scratch', [('vl', 'L1', true)]));
+      serveHtml(
+        '/list/vl',
+        listing('L1', [
+          ('vp', 'Task 1.pdf', false),
+          ('vv', 'Task 1.mp4', false),
+        ]),
+      );
+      served['/file/vp'] = '%PDF'.codeUnits;
+      served['/file/vv'] = '<html>quota exceeded</html>'.codeUnits;
+      expect(
+        folderSource.downloadFolder('vr'),
+        throwsA(isA<DownloadException>()),
+      );
+    });
+
     test('a folder without Course / Level / PDFs is rejected', () {
       serveHtml('/list/empty', listing('Empty', [('a', 'readme.txt', false)]));
       expect(

@@ -54,7 +54,8 @@ class NativeBridge(private val activity: Activity) : MethodChannel.MethodCallHan
     /** Set synchronously when a share starts, so concurrent calls get BUSY. */
     private var pendingShare: MethodChannel.Result? = null
     private var pendingShareMode = "direct"
-    private var sharedFile: File? = null
+    /** Cache folder holding the copies being shared; deleted on return. */
+    private var sharedDir: File? = null
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -72,7 +73,7 @@ class NativeBridge(private val activity: Activity) : MethodChannel.MethodCallHan
             "installedPackages" -> result.success(
                 call.argument<List<String>>("packages").orEmpty().filter(::isInstalled),
             )
-            "sharePdf" -> sharePdf(call, result)
+            "shareFiles" -> shareFiles(call, result)
             else -> result.notImplemented()
         }
     }
@@ -114,8 +115,8 @@ class NativeBridge(private val activity: Activity) : MethodChannel.MethodCallHan
             REQ_SHARE -> {
                 // WhatsApp's result code is meaningless; we only need to know
                 // the user came back.
-                sharedFile?.parentFile?.deleteRecursively()
-                sharedFile = null
+                sharedDir?.deleteRecursively()
+                sharedDir = null
                 pendingShare?.success(pendingShareMode)
                 pendingShare = null
                 return true
@@ -285,15 +286,19 @@ class NativeBridge(private val activity: Activity) : MethodChannel.MethodCallHan
         false
     }
 
-    private fun sharePdf(call: MethodCall, result: MethodChannel.Result) {
+    /** One file to share: tasks-tree document id, display name, MIME type. */
+    private data class ShareFile(val documentId: String, val fileName: String, val mime: String)
+
+    private fun shareFiles(call: MethodCall, result: MethodChannel.Result) {
         val treeUri = call.argument<String>("treeUri")
-        val documentId = call.argument<String>("documentId")
-        val fileName = call.argument<String>("fileName")
         val packageName = call.argument<String>("packageName")
         val jid = call.argument<String>("jid")
-        if (treeUri == null || documentId == null || fileName == null ||
-            packageName == null || jid == null
-        ) {
+        val files = call.argument<List<Map<String, Any?>>>("files").orEmpty().mapNotNull {
+            val id = it["documentId"] as? String ?: return@mapNotNull null
+            val name = it["fileName"] as? String ?: return@mapNotNull null
+            ShareFile(id, name, it["mime"] as? String ?: "application/octet-stream")
+        }
+        if (treeUri == null || packageName == null || jid == null || files.isEmpty()) {
             result.error(ERR_BAD_ARGS, "Missing share arguments.", null)
             return
         }
@@ -317,8 +322,10 @@ class NativeBridge(private val activity: Activity) : MethodChannel.MethodCallHan
         pendingShare = result
 
         io.execute {
-            val copy: File = try {
-                copyToCache(openTaskFile(treeUri, documentId), fileName)
+            val copies: List<Pair<File, String>> = try {
+                val dir = newShareDir()
+                main.post { sharedDir = dir }
+                files.map { f -> copyInto(dir, openTaskFile(treeUri, f.documentId), f.fileName) to f.mime }
             } catch (e: SecurityException) {
                 main.post { failShare(ERR_PERMISSION, "Folder permission lost.") }
                 return@execute
@@ -326,13 +333,13 @@ class NativeBridge(private val activity: Activity) : MethodChannel.MethodCallHan
                 main.post { failShare(ERR_NOT_FOUND, "File not found.") }
                 return@execute
             }
-            main.post { launchShare(copy, caption, packageName, jid, forceShareSheet) }
+            main.post { launchShare(copies, caption, packageName, jid, forceShareSheet) }
         }
     }
 
     private fun failShare(code: String, message: String) {
-        sharedFile?.parentFile?.deleteRecursively()
-        sharedFile = null
+        sharedDir?.deleteRecursively()
+        sharedDir = null
         pendingShare?.error(code, message, null)
         pendingShare = null
     }
@@ -348,47 +355,65 @@ class NativeBridge(private val activity: Activity) : MethodChannel.MethodCallHan
             ?: throw FileNotFoundException(documentId)
     }
 
-    private fun copyToCache(input: InputStream, fileName: String): File {
+    /** Fresh, unique cache folder for one share (older leftovers removed). */
+    private fun newShareDir(): File {
         val root = File(activity.cacheDir, SHARE_DIR)
         root.deleteRecursively() // leftovers from an interrupted share
-        // Unique directory per share; the file keeps its display name so the
-        // recipient sees "Session 3.pdf".
-        val dir = File(root, System.nanoTime().toString()).apply { mkdirs() }
+        return File(root, System.nanoTime().toString()).apply { mkdirs() }
+    }
+
+    /** Copies [input] into [dir], keeping the display name ("Task 1.pdf"). */
+    private fun copyInto(dir: File, input: InputStream, fileName: String): File {
         val safeName = fileName
             .replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1f]"), "_")
             .trim('.', ' ')
-            .ifEmpty { "task.pdf" }
+            .ifEmpty { "task" }
         val out = File(dir, safeName)
         input.use { src -> out.outputStream().use { dst -> src.copyTo(dst) } }
         return out
     }
 
     private fun launchShare(
-        file: File,
+        copies: List<Pair<File, String>>,
         caption: String,
         packageName: String,
         jid: String,
         forceShareSheet: Boolean,
     ) {
-        sharedFile = file
-        val uri = try {
-            FileProvider.getUriForFile(
-                activity,
-                activity.packageName + FILE_PROVIDER_SUFFIX,
-                file,
-            )
+        val uris = try {
+            copies.map { (file, _) ->
+                FileProvider.getUriForFile(
+                    activity,
+                    activity.packageName + FILE_PROVIDER_SUFFIX,
+                    file,
+                )
+            }
         } catch (e: IllegalArgumentException) {
             failShare(ERR_FAILED, "Could not prepare the file for sharing.")
             return
         }
+        val mimes = copies.map { it.second }
 
-        fun baseIntent() = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
-            setPackage(packageName)
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, caption)
-            clipData = ClipData.newRawUri(file.name, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        fun baseIntent(): Intent {
+            val single = uris.size == 1
+            return Intent(if (single) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
+                type = when {
+                    single -> mimes.first()
+                    mimes.distinct().size == 1 -> mimes.first()
+                    else -> "*/*" // e.g. a PDF together with its task video
+                }
+                setPackage(packageName)
+                if (single) {
+                    putExtra(Intent.EXTRA_STREAM, uris.first())
+                } else {
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+                }
+                putExtra(Intent.EXTRA_TEXT, caption)
+                clipData = ClipData.newRawUri(copies.first().first.name, uris.first()).also { clip ->
+                    uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+                }
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
         }
 
         if (!forceShareSheet) {

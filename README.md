@@ -74,6 +74,13 @@ adb push out/"Discovery Tasks" /sdcard/
 Then tap **Rescan** (↻) in the app's task picker. When the content changes,
 rerun these steps; to map a new folder layout, add a rule to `RULES`.
 
+**Task videos:** a video with the same name next to a PDF
+(`Scratch/L1 - Basic/Task 1.pdf` + `Task 1.mp4`) is sent right after the
+PDF: WhatsApp opens for the PDF, and when you come back it opens again for
+the video (WhatsApp's direct-to-chat share ignores multi-file shares). The
+picker shows "+ video" on those sessions.
+The tool copies the Scratch task videos automatically.
+
 Resulting layout, e.g. `Python/L4 - Problem Solving/Session 3 - Task.pdf`,
 `Web/L1 - HTML/Session 2 - Summary.pdf`, `C++/L2/Task 4.pdf`.
 

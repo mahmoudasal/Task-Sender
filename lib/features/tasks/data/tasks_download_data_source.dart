@@ -21,7 +21,7 @@ class TasksContentException implements Exception {
 /// new one is complete.
 class TasksDownloadDataSource {
   static const _maxZipBytes = 1024 * 1024 * 1024;
-  static const _maxPdfBytes = 200 * 1024 * 1024;
+  static const _maxFileBytes = 500 * 1024 * 1024;
   static const _parallelDownloads = 4;
   static const _dirName = 'tasks';
 
@@ -66,20 +66,22 @@ class TasksDownloadDataSource {
       }
 
       final root = await read(folderId);
-      final files = <({String id, List<String> path})>[];
+      final files = <({String id, List<String> path, bool isPdf})>[];
       for (final course in root.entries.where((e) => e.isFolder)) {
         final levels = await read(course.id);
         for (final level in levels.entries.where((e) => e.isFolder)) {
           final sessions = await read(level.id);
-          for (final pdf in sessions.entries.where((e) => e.isPdf)) {
+          // PDFs, plus task videos that sit next to them ("Task 1.mp4").
+          for (final f in sessions.entries.where((e) => e.isPdf || e.isVideo)) {
             files.add((
-              id: pdf.id,
-              path: [course.name, level.name, pdf.name].map(_safeName).toList(),
+              id: f.id,
+              path: [course.name, level.name, f.name].map(_safeName).toList(),
+              isPdf: f.isPdf,
             ));
           }
         }
       }
-      if (files.isEmpty) {
+      if (!files.any((f) => f.isPdf)) {
         throw const TasksContentException(
           'The Drive folder has no Course / Level / Session.pdf files.',
         );
@@ -96,8 +98,8 @@ class TasksDownloadDataSource {
           await _downloader.downloadToFile(
             _fileUrl(file.id),
             target,
-            maxBytes: _maxPdfBytes,
-            looksValid: startsWithPdfMagic,
+            maxBytes: _maxFileBytes,
+            looksValid: file.isPdf ? startsWithPdfMagic : _looksLikeVideo,
           );
           onProgress?.call(FolderDownloadProgress(++done, files.length));
         }
@@ -173,6 +175,10 @@ class TasksDownloadDataSource {
       if (await staging.exists()) await staging.delete(recursive: true);
     }
   }
+
+  /// Rejects an HTML page served instead of a video (not shared, quota).
+  static bool _looksLikeVideo(List<int> head) =>
+      head.isNotEmpty && head.first != 0x3C; // '<'
 
   /// File-system-safe single path segment.
   static String _safeName(String name) {

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../../core/error/api_result.dart';
 import '../../../core/error/failure.dart';
 import '../../../core/platform/native_bridge.dart';
+import '../../../core/utils/file_names.dart';
 import '../../settings/domain/entities/app_settings.dart';
 import '../../tasks/domain/entities/task_entities.dart';
 import '../domain/entities/send_mode.dart';
@@ -38,19 +39,34 @@ class SendingRepositoryImpl implements SendingRepository {
     bool forceShareSheet = false,
   }) async {
     try {
-      final mode = await _bridge.sharePdf(
-        treeUri: root.uri,
-        documentId: task.session.id,
-        fileName: task.fileName,
-        caption: caption,
-        packageName: app.packageName,
-        jid: '$recipientNumber@s.whatsapp.net',
-        forceShareSheet: forceShareSheet,
-      );
+      // WhatsApp's direct-to-chat share drops every file of a multi-file
+      // (SEND_MULTIPLE) intent and keeps only the text, so each file is
+      // shared on its own: the PDF with the caption first, then its video.
+      // Each share completes when the user comes back to the app.
+      NativeShareMode? firstMode;
+      for (final f in task.filesToSend) {
+        final mode = await _bridge.shareFiles(
+          treeUri: root.uri,
+          files: [
+            NativeShareFile(
+              documentId: f.id,
+              fileName: f.name,
+              mime: mimeTypeForFileName(f.name),
+            ),
+          ],
+          caption: firstMode == null ? caption : '',
+          packageName: app.packageName,
+          jid: '$recipientNumber@s.whatsapp.net',
+          // Once the chat had to be picked by hand, keep doing so.
+          forceShareSheet:
+              forceShareSheet || firstMode == NativeShareMode.shareSheet,
+        );
+        firstMode ??= mode;
+      }
       return Success(
-        mode == NativeShareMode.direct
-            ? SendMode.directChat
-            : SendMode.shareSheet,
+        firstMode == NativeShareMode.shareSheet
+            ? SendMode.shareSheet
+            : SendMode.directChat,
       );
     } on PlatformException catch (e) {
       return Err(switch (e.code) {
